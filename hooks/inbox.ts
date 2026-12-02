@@ -46,7 +46,8 @@ export function parseDecisions(text: string): Asked[] {
 export const titleOf = (question: string) =>
   BOLD_TITLE.exec(question)?.[1]?.trim() ?? question.replace(OPTIONS, '').trim()
 
-export const recommendOf = (question: string) => RECOMMEND.exec(question)?.[1]?.trim()
+// 문장 끝 마침표("추천: Slack. 이유…")는 추천값에 넣지 않는다.
+export const recommendOf = (question: string) => RECOMMEND.exec(question)?.[1]?.trim().replace(/[.。]+$/, '')
 
 // ID 와 제목이 모두 같으면 같은 결정을 다시 묻는 것으로 보고 최신 값으로 바꾼다.
 // ID 가 같아도 제목이 다르면 다른 결정으로 보고 따로 남긴다: 미결 결정이 말없이 덮이지 않게.

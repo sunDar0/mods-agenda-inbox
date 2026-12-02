@@ -91,9 +91,10 @@ function highlighted($: EngineInterface, e: Parameters<EngineInterface['ui']['re
         {row}
       </Box>
     )
-  // 접힌 도구 묶음 행은 글자 폭만큼만 그려져, 폭을 다 채우지 않으면 배경이 일부만 칠해진다.
+  // 대화 행을 감싸는 Box 에는 width 를 줄 수 없다: 엔진이 트리를 거부해 강조가 통째로 사라진다
+  // ("engine node under a Box with prop width"). 그래서 접힌 도구 묶음 행은 글자 폭만큼만 칠해진다.
   return (
-    <Box flexDirection="column" backgroundColor={TINT} width="100%">
+    <Box flexDirection="column" backgroundColor={TINT}>
       {mode === 'head' && here}
       {row}
     </Box>

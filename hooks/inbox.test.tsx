@@ -13,6 +13,7 @@ test('표식 아래 항목만 뽑는다', async () => {
 
 test('추천은 선택지 기호만 뽑는다', async () => {
   expect(recommendOf('**순서** 어떻게? (선택지: A / B, 추천: A 먼저 시험하고 안 되면 B)')).toBe('A')
+  expect(recommendOf('**플랫폼** 어디로? (선택지: Slack / 기타, 추천: Slack. 커넥터가 있어요)')).toBe('Slack')
 })
 
 test('슬래시 스킬 명령 기록에서 명령 줄을 뽑는다', async () => {
