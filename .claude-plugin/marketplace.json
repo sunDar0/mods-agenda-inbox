@@ -1,0 +1,13 @@
+{
+  "name": "mods-agenda-inbox",
+  "owner": {
+    "name": "sunDar0"
+  },
+  "description": "Claude Code 모드 agenda-inbox 배포용 마켓플레이스",
+  "plugins": [
+    {
+      "name": "agenda-inbox",
+      "source": "./"
+    }
+  ]
+}
