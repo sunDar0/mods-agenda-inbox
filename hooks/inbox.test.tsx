@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { addAsked, commandLineOf, doneOf, markDone, parseDecisions, pendingOf, recommendOf, titleOf } from './inbox'
+import { addAsked, answeredOf, commandLineOf, doneOf, markDone, mentionedOf, parseDecisions, pendingOf, recommendOf, titleOf } from './inbox'
 
 const REPLY = ['작업 보고입니다.', '', '## 결정 필요', '- [D1] 위치는? (선택지: A / B, 추천: A)', '- [d2] 탭을 넣을까요?', '', '## 다음', '- [D3] 제목 밖이라 무시'].join('\n')
 
@@ -81,7 +81,7 @@ test('응답의 표식이 패널에 쌓이고 /agenda done 으로 빠진다', as
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   // 미결 결정은 선택지 괄호를 뺀 제목만, 결정이 남은 턴에는 주황색 점.
-  expect((await ui.findAll({ type: 'Button' })).map(b => b.text)).toEqual(['● D1 위치는?', 'done', '● D2 탭을 넣을까요?', 'done', '▸ Done 0', '●   1 위치 질문'])
+  expect((await ui.findAll({ type: 'Button' })).map(b => b.text)).toEqual(['auto off', '● D1 위치는?', 'done', '● D2 탭을 넣을까요?', 'done', '▸ Done 0', '●   1 위치 질문'])
   expect((await ui.find({ type: 'Text', text: /추천 A/ }))?.text).toBe('  턴 1 · 추천 A')
 
   const result = await $.command.run({
@@ -91,19 +91,34 @@ test('응답의 표식이 패널에 쌓이고 /agenda done 으로 빠진다', as
     presentation: { isFullscreen: true, columns: 120 },
   })
   expect(result).toMatchObject({ text: '완료: D1\n미결 목록에 없음: D9' })
-  expect((await ui.findAll({ type: 'Button' })).map(b => b.text)).toEqual(['● D2 탭을 넣을까요?', 'done', '▸ Done 1', '●   1 위치 질문'])
+  expect((await ui.findAll({ type: 'Button' })).map(b => b.text)).toEqual(['auto off', '● D2 탭을 넣을까요?', 'done', '▸ Done 1', '●   1 위치 질문'])
 
   // done 버튼으로 남은 D2 를 완료하면 미결이 없어지고, 턴의 점은 완료 표시(✓)로 바뀐다.
   await ui.press({ key: 'done-D2:a1:탭을 넣을까요?' })
-  expect((await ui.findAll({ type: 'Button' })).map(b => b.text)).toEqual(['▸ Done 2', '✓   1 위치 질문'])
+  expect((await ui.findAll({ type: 'Button' })).map(b => b.text)).toEqual(['auto off', '▸ Done 2', '✓   1 위치 질문'])
 
   // Done 목록은 접혀 있다가 누르면 최근 완료부터 펼쳐진다.
   await ui.press({ key: 'done-toggle' })
   expect((await ui.findAll({ type: 'Button' })).map(b => b.text)).toEqual([
+    'auto off',
     '▾ Done 2',
     '✓ D2 탭을 넣을까요? · 턴 1',
+    'reopen',
     '✓ D1 위치는? · 턴 1',
+    'reopen',
     '✓   1 위치 질문',
+  ])
+
+  // reopen 을 누르면 그 결정만 미결로 돌아오고, 턴 표시도 다시 미결(●)이 된다.
+  await ui.press({ key: 'reopen-D1:a1:위치는?' })
+  expect((await ui.findAll({ type: 'Button' })).map(b => b.text)).toEqual([
+    'auto off',
+    '● D1 위치는?',
+    'done',
+    '▾ Done 1',
+    '✓ D2 탭을 넣을까요? · 턴 1',
+    'reopen',
+    '●   1 위치 질문',
   ])
   await ui.unmount()
 })
@@ -164,4 +179,83 @@ test('턴 강조는 행에 옅은 배경을 깔고, 맨 위 행에만 here 를 �
   expect(await row.drawn()).toMatchObject({ type: 'Box', props: { backgroundColor: '#3a2a12' } })
   expect((await row.find({ type: 'Text', text: /here/ }))?.text).toBe('▼ here')
   await row.unmount()
+})
+
+test('프롬프트에 적힌 ID 중 미결인 결정만 고른다', async () => {
+  const pending = addAsked({ turn: 2, items: [] }, [{ id: 'D1', question: '**언어** A / B' }, { id: 'D3', question: '**판정** A / B' }], 'a2').items
+  expect(mentionedOf('d1 a만하자 \nd3 추천안대로 가자', pending).map(d => d.id)).toEqual(['D1', 'D3'])
+  // 없는 ID, 다른 단어 속 글자(id1, d12 의 d1)는 고르지 않는다.
+  expect(mentionedOf('id1 은 무시, D12 도 없음, D9 도 없음', pending)).toEqual([])
+})
+
+test('판정 응답에서 답했다고 본 결정만 고르고, 읽지 못하면 아무것도 고르지 않는다', async () => {
+  const asked = addAsked({ turn: 1, items: [] }, [{ id: 'D1', question: 'q1' }, { id: 'D2', question: 'q2' }], 'a1').items
+  const reply = '판정: {"D1": {"answered": true, "choice": "A"}, "D2": {"answered": false, "choice": ""}}'
+  expect(answeredOf(reply, asked).map(d => d.id)).toEqual(['D1'])
+  expect(answeredOf('모르겠습니다', asked)).toEqual([])
+  expect(answeredOf('{"D1": {"answered": "true"}}', asked)).toEqual([])
+})
+
+const USAGE_ZERO = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+
+test('오토 모드를 켜면 ID 로 답한 결정이 자동 완료되고, 끄면 판정하지 않는다', async ($, on) => {
+  on('command.register', () => ({ value: { command: 'agenda' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('command.run', () => ({ text: '' }))
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => (toasts.push(String(e.text)), { value: undefined }))
+  const judged: string[] = []
+  // system 이 있는 호출이 판정, 없는 호출이 턴 제목 요약.
+  on('model.complete', (_, e) => {
+    if (e.system === undefined) return { value: { isAnswered: true, text: '제목', usage: USAGE_ZERO, model: 'haiku' } }
+    judged.push(String(e.prompt))
+    return { value: { isAnswered: true, text: '{"D1": {"answered": true, "choice": "A"}, "D2": {"answered": false}}', usage: USAGE_ZERO, model: 'haiku' } }
+  })
+  const prompt = (text: string, uuid: string) =>
+    $.session.append({ message: { type: 'user', role: 'user', content: [{ type: 'text', text }] }, door: 'prompt', origin: { kind: 'composer' }, uuid })
+  const agenda = (args: string) =>
+    $.command.run({ command: 'agenda', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await prompt('첫 질문', 'u1')
+  await $.session.append({
+    message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: REPLY }] },
+    door: 'response',
+    origin: { kind: 'model', model: 'test' },
+    uuid: 'a1',
+  })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  // 꺼져 있으면 ID 를 적어도 판정하지 않는다.
+  await prompt('d1 추천대로', 'u2')
+  expect(judged).toEqual([])
+
+  // 패널 버튼으로 켠다.
+  await ui.press({ key: 'auto-toggle' })
+  expect((await ui.findAll({ type: 'Button' }))[0]?.text).toBe('auto on')
+  await prompt('d1 추천대로, d2 는 무슨 뜻이야?', 'u3')
+  expect(judged).toHaveLength(1)
+  expect(judged[0]).toContain('- [D1] 위치는?')
+  expect(judged[0]).toContain('d1 추천대로, d2 는 무슨 뜻이야?')
+  // D1 만 Done 으로 옮겨지고, 질문만 한 D2 는 미결로 남는다.
+  const labels = (await ui.findAll({ type: 'Button' })).map(b => b.text)
+  expect(labels.filter(t => t.startsWith('● D'))).toEqual(['● D2 탭을 넣을까요?'])
+  expect(labels).toContain('▸ Done 1')
+  expect(toasts).toContain('자동 완료: D1')
+
+  // ID 가 없는 프롬프트는 판정하지 않는다.
+  await prompt('다음 작업 하자', 'u4')
+  expect(judged).toHaveLength(1)
+
+  // 명령으로 끈다.
+  expect(await agenda('auto off')).toMatchObject({ text: '오토 모드를 껐습니다.' })
+  expect((await ui.findAll({ type: 'Button' }))[0]?.text).toBe('auto off')
+  await prompt('d2 추천대로', 'u5')
+  expect(judged).toHaveLength(1)
+  // 인자 없이 치면 켬·끔이 바뀐다.
+  expect(await agenda('auto')).toMatchObject({ text: expect.stringContaining('켰습니다') })
+  expect((await ui.findAll({ type: 'Button' }))[0]?.text).toBe('auto on')
+  expect(await agenda('auto maybe')).toMatchObject({ text: expect.stringContaining('on 이나 off') })
+  await ui.unmount()
 })

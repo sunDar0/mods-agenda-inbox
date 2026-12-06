@@ -2,11 +2,11 @@ import { atom, memberOf, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderElement, SessionAppendMessage } from 'claude-code'
 
 import type { Decision, Inbox, Lit } from '../types'
-import { addAsked, addTurn, commandLineOf, doneOf, lineOf, markDone, markItemDone, parseDecisions, pendingOf, recommendOf, setTurnTitle, titleOf, turnsOf } from './inbox'
+import { addAsked, addTurn, answeredOf, commandLineOf, doneOf, lineOf, markDone, markItemDone, mentionedOf, parseDecisions, reopenItem, pendingOf, recommendOf, setTurnTitle, titleOf, turnsOf } from './inbox'
 
 const PANE = 'agenda-inbox'
 const TITLE = 'Agenda'
-const USAGE = '/agenda [list | done D1 D2 ... | clear]'
+const USAGE = '/agenda [list | done D1 D2 ... | auto [on | off] | clear]'
 const ORANGE = '#ff9f1c'
 const BLUE = '#6cb6ff'
 const GRAY = '#8a8a8a'
@@ -28,6 +28,15 @@ const inbox = atom({ plugin: 'agenda-inbox', key: 'inbox' } as const, { turn: 0,
 const lit = atom({ plugin: 'agenda-inbox', key: 'lit' } as const, 'off' as Lit)
 const LIT_MS = 3000
 const doneOpen = atom({ plugin: 'agenda-inbox', key: 'doneOpen' } as const, false)
+// 오토 모드. 대화와 함께 저장한다: 세션을 이어받으면 그대로, 새 세션은 꺼진 채로 시작한다.
+const auto = atom({ plugin: 'agenda-inbox', key: 'auto' } as const, false)
+// 2026-12-07 실제 대화 27개(결정 49건)로 잰 판정 문구. 바꾸면 다시 재 본다.
+const JUDGE_SYSTEM = [
+  '당신은 분류기입니다. 개발자가 AI 코딩 도구에 보낸 메시지가, 앞서 AI 가 물은 결정 요청 각각에 답한 것인지 판정합니다.',
+  '답(answered=true): 선택지를 고르거나, 추천대로 하라고 하거나, 하라/하지 말라고 정해 준 경우.',
+  '답 아님(answered=false): 그 결정에 대해 질문하거나, 설명을 요구하거나, 고민 중이거나, 되묻거나, 예시로 든 경우, 목록을 붙여 넣기만 한 경우.',
+  'JSON 한 줄만 출력하세요. 형식: {"D1": {"answered": true, "choice": "고른 것 짧게"}, ...}',
+].join('\n')
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 // 엔진이 한 메시지를 여러 행으로 나눠 그리면 저장 uuid 의 앞 네 묶음을 유지한 id 를 쓴다
@@ -73,6 +82,23 @@ async function summarize($: EngineInterface, uuid: string, text: string) {
   if (!reply.isAnswered) return
   const title = reply.text.trim().split('\n')[0]!.replace(/^["'“”]+|["'“”]+$/g, '').slice(0, 40)
   if (title) await update($, inbox, v => setTurnTitle(v, uuid, title), { lasts: 'transcript' })
+}
+
+// 오토 모드: 프롬프트에 ID 로 적힌 미결 결정만 Haiku 에 보여 주고, 답했다고 본 것을 완료한다.
+// ID 가 없는 프롬프트는 부르지 않는다. 판정은 프롬프트 전체로 한다: 앞뒤 문장(예: '예를 들어')이 답인지를 가른다.
+// 길이는 턴 요약처럼 2000자로 자른다: 긴 로그를 붙여 넣은 프롬프트가 통째로 가지 않게.
+async function autoClose($: EngineInterface, text: string) {
+  const asked = mentionedOf(text, pendingOf(await read($, inbox)))
+  if (asked.length === 0) return
+  const prompt = `결정 요청:\n${asked.map(d => `- [${d.id}] ${d.question}`).join('\n')}\n\n개발자 메시지:\n"""\n${text.slice(0, 2000)}\n"""`
+  const reply = await $.model.complete({ model: 'haiku', system: JUDGE_SYSTEM, prompt })
+  if (!reply.isAnswered) return
+  const answered = answeredOf(reply.text, asked)
+  if (answered.length === 0) return
+  const after = await update($, inbox, v => answered.reduce(markItemDone, v), { lasts: 'transcript' })
+  // 판정을 기다리는 사이 다시 물었거나 직접 닫은 결정은 빼고, 이번에 실제로 닫힌 것만 알린다.
+  const closed = answered.filter(a => doneOf(after).some(d => d.id === a.id && d.uuid === a.uuid && d.question === a.question))
+  if (closed.length > 0) $.ui.toast(`자동 완료: ${closed.map(d => d.id).join(', ')}`)
 }
 
 // 강조 중인 행을 감싼다. box: 주황 테두리 + ▼ here, head: 배경 + ▼ here, band: 배경만.
@@ -144,6 +170,7 @@ export const register: Register = on => {
         const v = await update($, inbox, v => addTurn(v, text, stored.uuid), { lasts: 'transcript' })
         turnOfRow.set(rowKey(stored.uuid), v.turn)
         void summarize($, stored.uuid, text).catch(() => undefined)
+        if (await read($, auto)) void autoClose($, text).catch(() => undefined)
       }
     } else if (stored.message.type === 'assistant') {
       // 응답 행과 그 안의 도구 호출(도구 행은 tool_use id 로 그려진다)을 지금 턴에 묶는다.
@@ -191,6 +218,7 @@ export const register: Register = on => {
     const pending = pendingOf(value)
     const done = doneOf(value)
     const isDoneOpen = await read($, doneOpen)
+    const isAuto = await read($, auto)
     const askedTurns = new Set(pending.map(d => d.turn))
     const doneTurns = new Set(done.map(d => d.turn))
     const check = <Text color={GRAY}>✓</Text>
@@ -226,6 +254,7 @@ export const register: Register = on => {
     // 목록 key 는 위치가 아니라 항목으로 만든다: 위 항목이 빠져도 아래 버튼을 같은 key 로 다시 찾게.
     const keyOf = (d: Decision) => `${d.id}:${d.uuid.slice(0, 8)}:${titleOf(d.question)}`
     const DONE_COLUMNS = 8
+    const REOPEN_COLUMNS = 10
     const turns = [...turnsOf(value)].reverse()
 
     return (
@@ -245,6 +274,7 @@ export const register: Register = on => {
             {check}
             <Text dimColor> done</Text>
           </Text>
+          <Button key="auto-toggle" label={isAuto ? 'auto on' : 'auto off'} onPress={() => update($, auto, v => !v, { lasts: 'transcript' })} />
         </Box>
 
         <Box flexDirection="column" borderStyle="round" borderColor={ORANGE} paddingX={1} width={W}>
@@ -290,12 +320,19 @@ export const register: Register = on => {
           </Button>
           {isDoneOpen &&
             [...done].reverse().map(d => (
-              <Box key={`dn-${keyOf(d)}`} width={inner}>
-                <Button key={`go-dn-${keyOf(d)}`} plain onPress={() => jump(d.id, d.uuid)}>
-                  <Text dimColor wrap="truncate" maxLines={1}>
-                    ✓ {d.id} {titleOf(d.question)} · 턴 {d.turn}
-                  </Text>
-                </Button>
+              <Box key={`dn-${keyOf(d)}`} flexDirection="row">
+                <Box width={Math.max(1, inner - REOPEN_COLUMNS)}>
+                  <Button key={`go-dn-${keyOf(d)}`} plain onPress={() => jump(d.id, d.uuid)}>
+                    <Text dimColor wrap="truncate" maxLines={1}>
+                      ✓ {d.id} {titleOf(d.question)} · 턴 {d.turn}
+                    </Text>
+                  </Button>
+                </Box>
+                <Button
+                  key={`reopen-${keyOf(d)}`}
+                  label="reopen"
+                  onPress={() => update($, inbox, v => reopenItem(v, d), { lasts: 'transcript' })}
+                />
               </Box>
             ))}
         </Box>
@@ -345,6 +382,12 @@ export const register: Register = on => {
           .filter(Boolean)
           .join('\n'),
       }
+    }
+    if (verb === 'auto') {
+      const arg = rest[0]?.toLowerCase()
+      if (arg !== undefined && arg !== 'on' && arg !== 'off') return { text: `on 이나 off 로 적어 주세요: ${USAGE}` }
+      const isOn = await update($, auto, v => (arg === undefined ? !v : arg === 'on'), { lasts: 'transcript' })
+      return { text: isOn ? '오토 모드를 켰습니다. 프롬프트에 ID 로 답한 결정(예: d1 추천대로)을 Haiku 가 판정해 완료합니다.' : '오토 모드를 껐습니다.' }
     }
     if (verb === 'clear') {
       await update($, inbox, v => ({ ...v, items: [] }), { lasts: 'transcript' })

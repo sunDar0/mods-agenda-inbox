@@ -16,6 +16,7 @@ declare module 'claude-code' {
   interface PluginState {
     // lit: 패널에서 눌러 이동한 대화 행을 잠시 강조하는지. 행(requestId)마다 따로 둔다.
     // doneOpen: Done 목록을 펼쳤는지. 평소에는 접혀 있다.
-    'agenda-inbox': { inbox: Shaped<Inbox>; lit: StateFamily<Lit>; doneOpen: boolean }
+    // auto: 오토 모드. 켜면 프롬프트에서 ID 로 답한 결정을 Haiku 판정으로 자동 완료한다.
+    'agenda-inbox': { inbox: Shaped<Inbox>; lit: StateFamily<Lit>; doneOpen: boolean; auto: boolean }
   }
 }

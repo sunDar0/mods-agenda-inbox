@@ -74,6 +74,12 @@ export function markItemDone(inbox: Inbox, target: Decision): Inbox {
   return keepRecentDone({ ...inbox, items: allOf(inbox).map(d => (isTarget(d) ? { ...d, isDone: true } : d)) })
 }
 
+// Done 목록의 reopen 버튼: 잘못 닫힌 결정(오토 모드 오판 등) 하나를 미결로 되돌린다.
+export function reopenItem(inbox: Inbox, target: Decision): Inbox {
+  const isTarget = (d: Decision) => d.id === target.id && d.uuid === target.uuid && d.question === target.question
+  return { ...inbox, items: allOf(inbox).map(d => (isTarget(d) ? { ...d, isDone: false } : d)) }
+}
+
 // 완료 항목은 최근 KEPT_DONE 개만 남긴다: 대화 기록에 저장되는 값이 계속 커지지 않게.
 function keepRecentDone(inbox: Inbox): Inbox {
   const done = allOf(inbox).filter(d => d.isDone)
@@ -90,6 +96,23 @@ export function commandLineOf(text: string): string | undefined {
   if (!name) return undefined
   const args = COMMAND_ARGS.exec(text)?.[1]?.trim()
   return args ? `${name} ${args}` : name
+}
+
+// 사용자 프롬프트에 'd3'·'D3' 처럼 적힌 ID 중 미결인 결정. 같은 ID 가 여럿이면 가장 최근 것 하나.
+const MENTION = /(?<![A-Za-z0-9])[dD](\d+)(?!\d)/g
+export function mentionedOf(text: string, pending: Decision[]): Decision[] {
+  const ids = new Set([...text.matchAll(MENTION)].map(m => `D${m[1]}`))
+  return [...ids].flatMap(id => pending.filter(d => d.id === id).slice(-1))
+}
+
+// Haiku 판정 응답('{"D1": {"answered": true, ...}}')에서 답했다고 본 결정만 고른다. 읽지 못하면 아무것도 고르지 않는다.
+export function answeredOf(reply: string, asked: Decision[]): Decision[] {
+  try {
+    const verdict = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1)) as Record<string, { answered?: unknown }>
+    return asked.filter(d => verdict[d.id]?.answered === true)
+  } catch {
+    return []
+  }
 }
 
 export function addTurn(inbox: Inbox, text: string, uuid: string): Inbox {
