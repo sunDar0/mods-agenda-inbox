@@ -2,7 +2,7 @@ import { atom, memberOf, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderElement, SessionAppendMessage } from 'claude-code'
 
 import type { Decision, Inbox, Lit } from '../types'
-import { addAsked, addTurn, answeredOf, commandLineOf, doneOf, lineOf, markDone, markItemDone, mentionedOf, parseDecisions, reopenItem, pendingOf, recommendOf, setTurnTitle, titleOf, turnsOf } from './inbox'
+import { addAsked, addTurn, agendaContextOf, answeredOf, commandLineOf, doneOf, lineOf, markDone, markItemDone, mentionedOf, parseDecisions, reopenItem, pendingOf, recommendOf, setTurnTitle, titleOf, turnsOf } from './inbox'
 
 const PANE = 'agenda-inbox'
 const TITLE = 'Agenda'
@@ -147,6 +147,13 @@ export const register: Register = on => {
     void $.ui.open({ id: PANE, title: TITLE }).catch(() => undefined)
     await $.command.register({ name: 'agenda', description: `Agenda 탭 (미결 결정·턴 목록): ${USAGE}` })
     return next(e)
+  })
+
+  // 사람이 보낸 프롬프트마다 탭의 미결 목록을 붙인다: Claude 가 채팅만 보고 탭과 다른 상태를 말하지 않게.
+  on('prompt.submit', async ($, e, next) => {
+    if (e.isMeta || !PERSON_KINDS.has(e.origin.kind)) return next(e)
+    const block = agendaContextOf(await read($, inbox))
+    return next(block === undefined ? e : { ...e, context: [...(e.context ?? []), block] })
   })
 
   on('prompt.compose', async ($, e, next) => {

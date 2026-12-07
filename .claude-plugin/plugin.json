@@ -1,6 +1,6 @@
 {
   "name": "agenda-inbox",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Agenda 탭: Claude 응답의 결정 요청과 턴 목록을 대화 옆에 모아 보여 줍니다.",
   "types": "./types/index.d.ts",
   "author": {

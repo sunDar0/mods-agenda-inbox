@@ -131,6 +131,19 @@ export const pendingOf = (inbox: Inbox) => allOf(inbox).filter(d => !d.isDone)
 export const doneOf = (inbox: Inbox) => allOf(inbox).filter(d => d.isDone)
 export const turnsOf = (inbox: Inbox): Turn[] => (Array.isArray(inbox?.turns) ? inbox.turns : [])
 
+// 프롬프트에 붙여 Claude 에게 보낼 탭 상태. done·reopen·자동 완료는 탭에서만 일어나 채팅에 남지 않기 때문이다.
+// 결정이 하나도 없으면 붙이지 않고, 다 닫혔으면 '없음' 을 알린다.
+export function agendaContextOf(inbox: Inbox): string | undefined {
+  if (allOf(inbox).length === 0) return undefined
+  const pending = pendingOf(inbox)
+  return [
+    // '언급하지 말라' 는 지시를 일부러 넣지 않는다. 2026-12-07 평범한 프롬프트 6종 × 2회로 쟀을 때 코딩 질문에서는 언급하지 않았고,
+    // '오늘 할 일 정리' 같은 요청에서는 미결 결정을 같이 짚었다. 사용자가 이쪽을 골랐다.
+    '사용자의 Agenda 탭에 지금 미결로 남은 결정입니다. 사용자가 탭에서 직접 완료하거나 다시 연 것까지 반영된 목록이라, 대화 내용으로 짐작한 상태보다 이 목록이 맞습니다.',
+    ...(pending.length > 0 ? pending.map(d => `- ${lineOf(d)}`) : ['- 없음']),
+  ].join('\n')
+}
+
 export const lineOf = (d: Decision) => {
   const recommend = recommendOf(d.question)
   return `${d.id} ${titleOf(d.question)} (턴 ${d.turn}${recommend ? `, 추천 ${recommend}` : ''})`

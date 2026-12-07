@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { addAsked, answeredOf, commandLineOf, doneOf, markDone, mentionedOf, parseDecisions, pendingOf, recommendOf, titleOf } from './inbox'
+import { addAsked, agendaContextOf, answeredOf, commandLineOf, doneOf, markDone, mentionedOf, parseDecisions, pendingOf, recommendOf, titleOf } from './inbox'
 
 const REPLY = ['작업 보고입니다.', '', '## 결정 필요', '- [D1] 위치는? (선택지: A / B, 추천: A)', '- [d2] 탭을 넣을까요?', '', '## 다음', '- [D3] 제목 밖이라 무시'].join('\n')
 
@@ -258,4 +258,31 @@ test('오토 모드를 켜면 ID 로 답한 결정이 자동 완료되고, 끄�
   expect((await ui.findAll({ type: 'Button' }))[0]?.text).toBe('auto on')
   expect(await agenda('auto maybe')).toMatchObject({ text: expect.stringContaining('on 이나 off') })
   await ui.unmount()
+})
+
+test('탭 상태 블록은 미결 목록을 담고, 다 닫혔으면 없음을, 결정이 없으면 아무것도 붙이지 않는다', async () => {
+  expect(agendaContextOf({ turn: 0, items: [] })).toBeUndefined()
+  const asked = addAsked({ turn: 2, items: [] }, [{ id: 'D1', question: '**언어** 어디까지? (선택지: A / B, 추천: A)' }, { id: 'D2', question: '**판정** 누가?' }], 'a2')
+  const block = agendaContextOf(markDone(asked, ['D2']))!
+  expect(block.split('\n').slice(1)).toEqual(['- D1 언어 (턴 2, 추천 A)'])
+  expect(agendaContextOf(markDone(asked, ['D1', 'D2']))!.split('\n').slice(1)).toEqual(['- 없음'])
+})
+
+test('사람이 보낸 프롬프트에만 탭 상태를 붙인다', async ($, on) => {
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('command.register', () => ({ value: { command: 'agenda' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.session.append({
+    message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: REPLY }] },
+    door: 'response',
+    origin: { kind: 'model', model: 'test' },
+    uuid: 'a1',
+  })
+  const byPerson = await $.prompt.submit({ text: '남은 결정 보여줘', wait: true, origin: { kind: 'composer' } })
+  expect(byPerson.context?.at(-1)?.split('\n').slice(1)).toEqual(['- D1 위치는? (턴 0, 추천 A)', '- D2 탭을 넣을까요? (턴 0)'])
+  const byPlugin = await $.prompt.submit({ text: '알림', wait: true, origin: { kind: 'plugin', name: 'other' } })
+  expect(byPlugin.context).toBeUndefined()
 })

@@ -149,6 +149,11 @@ In English: heading "decision needed", then `- [D1] **short title** one-line que
 - Prompts you send yourself, and slash skill commands (`/mr dev`, etc.).
 - Built-in commands such as `/agenda` and `/clear`, notifications, and prompts sent by other mods are not counted.
 
+**Tab state sent to Claude**
+- Each prompt you send carries the tab's open-decision list. You don't see it; only Claude reads it.
+- So Claude knows what you did with `done` and `reopen` in the tab, and "show me the remaining decisions" gets the same list the tab shows.
+- Nothing is attached when there are no decisions at all, and "none" is sent when they're all closed.
+
 **Storage**
 - Lists are saved with the conversation transcript.
 - They come back when you resume the session and are emptied by `/clear`.
@@ -156,6 +161,7 @@ In English: heading "decision needed", then `- [D1] **short title** one-line que
 **Cost**
 - Haiku is called once per turn to summarize the title. The cost is included in `/cost`.
 - With auto mode on, Haiku is called once more for each prompt that contains the ID of an open decision.
+- Sending the tab state adds one line per open decision to each prompt.
 - About 10 lines of rules are added to the system prompt. The text is fixed, so it doesn't affect the prompt cache.
 
 **Limitations**
